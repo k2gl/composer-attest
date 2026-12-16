@@ -6,6 +6,7 @@ namespace K2gl\ComposerAttest;
 
 use Composer\Composer;
 use Composer\EventDispatcher\EventSubscriberInterface;
+use Composer\Factory;
 use Composer\IO\IOInterface;
 use Composer\Package\PackageInterface;
 use Composer\Plugin\Capability\CommandProvider as CommandProviderCapability;
@@ -13,6 +14,7 @@ use Composer\Plugin\Capable;
 use Composer\Plugin\PluginEvents;
 use Composer\Plugin\PluginInterface;
 use Composer\Plugin\PostFileDownloadEvent;
+use Composer\Util\HttpDownloader;
 use K2gl\ComposerAttest\Exception\AttestationException;
 use K2gl\ComposerAttest\Internal\GithubRepo;
 use K2gl\Sigstore\TrustedRoot;
@@ -36,6 +38,8 @@ final class Plugin implements PluginInterface, EventSubscriberInterface, Capable
 
     private Policy $policy;
 
+    private ?HttpDownloader $attestationDownloader = null;
+
     private ?TrustedRoot $trustedRoot = null;
 
     public function activate(Composer $composer, IOInterface $io): void
@@ -43,6 +47,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface, Capable
         $this->composer = $composer;
         $this->io = $io;
         $this->policy = Policy::fromExtra($composer->getPackage()->getExtra());
+        $this->attestationDownloader = null;
     }
 
     public function deactivate(Composer $composer, IOInterface $io): void {}
@@ -139,7 +144,8 @@ final class Plugin implements PluginInterface, EventSubscriberInterface, Capable
     /** @return Closure(string): ?string */
     private function fetcher(): Closure
     {
-        $downloader = $this->composer->getLoop()->getHttpDownloader();
+        // Waiting on the package downloader here can dispatch another POST_FILE_DOWNLOAD.
+        $downloader = $this->attestationDownloader ??= Factory::createHttpDownloader($this->io, $this->composer->getConfig());
 
         return static function (string $url) use ($downloader): ?string {
             try {
