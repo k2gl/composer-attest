@@ -10,6 +10,7 @@ on:
   push:
     paths:
       - 'src/AttestationVerifier.php'
+      - 'src/Plugin.php'
       - 'scripts/**'
       - '.github/workflows/cross-check.yml'
 
@@ -26,8 +27,8 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
-          php-version: '8.3'
-          extensions: sodium
+          php-version: '8.4'
+          extensions: curl, sodium
           coverage: none
           tools: composer:v2
 
@@ -39,3 +40,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
+
+      - name: Verify an attestation during a parallel Composer install
+        run: bash scripts/check-parallel-install.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
