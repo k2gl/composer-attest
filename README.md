@@ -11,10 +11,6 @@ the cryptographic verification (certificate chain, transparency-log inclusion,
 DSSE envelope, identity), so a passing check means the artifact really was built
 by the repository's own CI and recorded in the public transparency log.
 
-> **Status: proof of concept.** The verification path is real and tested end to
-> end (see [Caveat](#caveat-what-gets-attested) for what this does and does not
-> cover today).
-
 ## Install
 
 ```bash
@@ -64,6 +60,9 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
 
 Under `enforce`, a package whose attestation fails verification aborts the install
 with a non-zero exit code.
+If verification cannot run, `warn` reports a warning and `enforce` stops the
+operation with the verification error. This can happen during a reinstall of TUF,
+which supplies the trusted root loader.
 
 ## Verify on demand
 
@@ -143,23 +142,18 @@ clean zipball, rejected on a tampered one. Run it yourself:
 GITHUB_TOKEN=$(gh auth token) bash scripts/cross-check.sh
 ```
 
-## Caveat: what gets attested
+## Which archive to attest
 
-Composer installs a package's dist as a **GitHub zipball**
+For a GitHub-hosted package, Composer downloads the dist as a **GitHub ZIP archive**
 (`api.github.com/repos/{owner}/{repo}/zipball/{ref}`). For the plugin to verify a
 package at install time, the repository must publish a build-provenance
-attestation **for that zipball's digest**.
+attestation **for that ZIP archive's digest**. A release tarball attestation covers
+the tarball downloaded from GitHub Releases.
 
-Most repositories today attest their *release tarball* (a `git archive` output) or
-other build outputs — a different artifact than the zipball Composer fetches — so
-the plugin will report "no attestation" for them. This is a property of the
-current ecosystem, not the plugin: it is exactly why the zipball digest is
-reproducible yet unattested. As registries and publishers begin attesting the
-artifacts Composer actually installs, the plugin verifies them with no changes.
-
-The verification logic itself is proven: it verifies a real published attestation
-end to end (the k2gl release tarballs, whose digests *are* attested, verify
-against the live GitHub attestations API).
+[`k2gl/composer-attest-action`](https://github.com/k2gl/composer-attest-action)
+attests both archives. The [parallel install check](scripts/check-parallel-install.sh)
+verifies the published Fluent Assertions ZIP with the plugin active in `enforce`
+mode.
 
 ## Requirements
 
