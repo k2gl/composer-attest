@@ -82,8 +82,12 @@ final class Plugin implements PluginInterface, EventSubscriberInterface, Capable
         if ($repo === null) {
             return; // not a GitHub-hosted package; nothing to check against
         }
-        $result = (new AttestationVerifier($this->fetcher(), $this->trustedRoot(), $this->policy))
-            ->verify($repo[0], $repo[1], $file);
+        try {
+            $result = (new AttestationVerifier($this->fetcher(), $this->trustedRoot(), $this->policy))
+                ->verify($repo[0], $repo[1], $file);
+        } catch (Throwable $e) {
+            $result = VerificationResult::failed('verification could not run: ' . $e->getMessage());
+        }
 
         $this->report($package->getName(), $result);
         $this->emitVsa($package, $file, $result);
