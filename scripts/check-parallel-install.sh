@@ -26,3 +26,21 @@ composer require --dev 'k2gl/phpunit-fluent-assertions:13.0.0' --prefer-dist --n
 
 test "$(grep -c 'Downloading ' install.log)" -gt 1
 grep -F 'attestation verified for k2gl/phpunit-fluent-assertions (' install.log
+
+# Reinstall removes TUF before the plugin can construct its trusted root.
+composer config extra.k2gl-attest.mode warn
+COMPOSER_CACHE_DIR="$work/warn-cache" composer reinstall k2gl/tuf --no-interaction --no-progress --no-ansi \
+    2>&1 | tee warn.log
+grep -Fq 'attestation for k2gl/tuf did not verify: verification could not run:' warn.log
+test -f vendor/k2gl/tuf/src/Updater.php
+
+composer config extra.k2gl-attest.mode enforce
+if COMPOSER_CACHE_DIR="$work/enforce-cache" composer reinstall k2gl/tuf --no-interaction --no-progress --no-ansi \
+    > enforce.log 2>&1; then
+    cat enforce.log >&2
+    exit 1
+fi
+if ! grep -Fq 'attestation for k2gl/tuf did not verify: verification could not run:' enforce.log; then
+    cat enforce.log >&2
+    exit 1
+fi
