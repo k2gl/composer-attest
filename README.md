@@ -160,6 +160,10 @@ mode.
 - PHP 8.1+
 - Composer 2 (`composer-plugin-api ^2.0`)
 
+## Further reading
+
+- [Applying a Composer attestation policy](docs/verification-policy.md)
+
 ## License
 
 MIT
