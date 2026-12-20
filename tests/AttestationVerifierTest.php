@@ -11,6 +11,8 @@ use K2gl\Sigstore\TrustedRoot;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Closure;
+use RuntimeException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 use function K2gl\PHPUnitFluentAssertions\fact;
 
@@ -46,12 +48,38 @@ final class AttestationVerifierTest extends TestCase
         fact($result->hasAttestation())->false();
     }
 
-    public function testMalformedBundlesAreSkipped(): void
+    public function testMalformedBundlesFailWhenNoneCanBeParsed(): void
     {
         $result = $this->verifier(fn (): string => '{"attestations": [{"bundle": {"nonsense": true}}]}')
             ->verify('k2gl', 'dsse', $this->artifact);
 
-        fact($result->hasAttestation())->false();
+        fact($result->isFailure())->true();
+    }
+
+    public function testFetchFailureIsReported(): void
+    {
+        $result = $this->verifier(fn () => throw new RuntimeException('request timed out'))
+            ->verify('k2gl', 'dsse', $this->artifact);
+
+        fact($result->isFailure())->true();
+        fact($result->message)->containsString('request timed out');
+    }
+
+    #[DataProvider('malformedResponses')]
+    public function testMalformedResponseFails(string $body): void
+    {
+        $result = $this->verifier(fn (): string => $body)->verify('k2gl', 'dsse', $this->artifact);
+
+        fact($result->isFailure())->true();
+    }
+
+    public static function malformedResponses(): iterable
+    {
+        yield 'invalid JSON' => ['{'];
+        yield 'missing list' => ['{}'];
+        yield 'null list' => ['{"attestations":null}'];
+        yield 'object instead of list' => ['{"attestations":{}}'];
+        yield 'invalid list member' => ['{"attestations":[null]}'];
     }
 
     public function testUnreadableArtifactFails(): void

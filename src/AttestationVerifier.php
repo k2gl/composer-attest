@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace K2gl\ComposerAttest;
 
 use Closure;
+use JsonException;
 use K2gl\Dsse\Envelope;
 use K2gl\Sigstore\Bundle;
 use K2gl\Sigstore\Exception\SigstoreException;
 use K2gl\Sigstore\IdentityPolicy;
 use K2gl\Sigstore\SigstoreVerifier;
 use K2gl\Sigstore\TrustedRoot;
+use stdClass;
+use Throwable;
 
 /**
  * Checks a downloaded package against GitHub's build-provenance attestations:
@@ -38,15 +41,34 @@ final class AttestationVerifier
         if ($digest === false) {
             return VerificationResult::failed('could not read the downloaded artifact');
         }
-        $body = ($this->fetch)(sprintf('https://api.github.com/repos/%s/%s/attestations/sha256:%s', $owner, $repo, $digest));
+        try {
+            $body = ($this->fetch)(sprintf('https://api.github.com/repos/%s/%s/attestations/sha256:%s', $owner, $repo, $digest));
+        } catch (Throwable $e) {
+            return VerificationResult::failed('could not fetch attestations: ' . $e->getMessage());
+        }
 
         if ($body === null) {
             return VerificationResult::noAttestation();
         }
-        $bundles = $this->bundles($body);
+
+        try {
+            $data = json_decode($body, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return VerificationResult::failed('invalid JSON in attestation response');
+        }
+
+        if (! $data instanceof stdClass || ! is_array($data->attestations ?? null)) {
+            return VerificationResult::failed('malformed attestation response');
+        }
+
+        if ($data->attestations === []) {
+            return VerificationResult::noAttestation();
+        }
+
+        $bundles = $this->bundles($data->attestations);
 
         if ($bundles === []) {
-            return VerificationResult::noAttestation();
+            return VerificationResult::failed('no parseable bundles in attestation response');
         }
         $identityPolicy = IdentityPolicy::sanRegex(
             sprintf('#^https://github\.com/%s/#', preg_quote($owner . '/' . $repo, '#')),
@@ -96,29 +118,23 @@ final class AttestationVerifier
     }
 
     /**
+     * @param array<array-key, mixed> $attestations
      * @return list<Bundle>
      */
-    private function bundles(string $body): array
+    private function bundles(array $attestations): array
     {
-        $data = json_decode($body, true);
-        $attestations = is_array($data) ? ($data['attestations'] ?? null) : null;
-
-        if (! is_array($attestations)) {
-            return [];
-        }
         $bundles = [];
 
         foreach ($attestations as $attestation) {
-            $bundle = is_array($attestation) ? ($attestation['bundle'] ?? null) : null;
+            $bundle = $attestation instanceof stdClass ? ($attestation->bundle ?? null) : null;
 
-            if (! is_array($bundle)) {
+            if (! $bundle instanceof stdClass) {
                 continue;
             }
 
             try {
-                /** @var array<string, mixed> $bundle */
-                $bundles[] = Bundle::fromArray($bundle);
-            } catch (SigstoreException) {
+                $bundles[] = Bundle::fromJson(json_encode($bundle, JSON_THROW_ON_ERROR));
+            } catch (SigstoreException|JsonException) {
                 // Skip an unparseable bundle; another attestation may still verify.
             }
         }
