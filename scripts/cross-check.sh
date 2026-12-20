@@ -16,9 +16,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # The exact commit Composer would install — Packagist pins it as the dist reference.
-ref=$(curl -sfS "https://repo.packagist.org/p2/$OWNER/$REPO.json" \
-  | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["packages"]["'"$OWNER/$REPO"'"][0]["dist"]["reference"] ?? "";')
-[ -n "$ref" ] || { echo "could not resolve $OWNER/$REPO dist reference"; exit 1; }
+curl -sfS "https://repo.packagist.org/p2/$OWNER/$REPO.json" -o "$work/packagist.json"
+ref=$(php -r '
+    $data = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
+    echo $data["packages"][$argv[2]][0]["dist"]["reference"] ?? "";
+' "$work/packagist.json" "$OWNER/$REPO")
+[[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "could not resolve a valid $OWNER/$REPO dist reference"; exit 1; }
 echo "→ $OWNER/$REPO dist reference: $ref"
 
 curl -sfSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
