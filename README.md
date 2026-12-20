@@ -61,7 +61,11 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
 Under `enforce`, a package whose attestation fails verification aborts the install
 with a non-zero exit code.
 If verification cannot run, `warn` reports a warning and `enforce` stops the
-operation with the verification error. This can happen during a reinstall of TUF,
+operation with the verification error. HTTP 403/429, network failures and malformed
+responses are verification errors. GitHub returns HTTP 404 for a digest with no
+attestations and may also use it for inaccessible repositories. Ensure that your
+credentials grant access to the repository and its attestations. An empty list
+or HTTP 404 is subject to the `require-attestation` policy. This can happen during a reinstall of TUF,
 which supplies the trusted root loader.
 
 ## Verify on demand

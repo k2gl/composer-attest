@@ -45,7 +45,15 @@ $fetch = static function (string $url) use ($token): ?string {
         }
     }
 
-    return $body === false || $status >= 400 ? null : $body;
+    if ($status === 404) {
+        return null;
+    }
+
+    if ($body === false || $status !== 200) {
+        throw new RuntimeException(sprintf('Attestation request failed (HTTP %d).', $status));
+    }
+
+    return $body;
 };
 
 $result = (new AttestationVerifier($fetch, TrustedRoot::fromSigstorePublicGood(), new Policy))

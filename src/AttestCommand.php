@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace K2gl\ComposerAttest;
 
-use Closure;
 use Composer\Command\BaseCommand;
 use Composer\Package\PackageInterface;
 use Composer\Util\HttpDownloader;
+use K2gl\ComposerAttest\Internal\GithubAttestations;
 use K2gl\ComposerAttest\Internal\GithubRepo;
 use K2gl\Sigstore\TrustedRoot;
 use Symfony\Component\Console\Input\InputInterface;
@@ -45,7 +45,7 @@ final class AttestCommand extends BaseCommand
             return 0;
         }
         $downloader = $composer->getLoop()->getHttpDownloader();
-        $verifier = new AttestationVerifier($this->fetcher($downloader), TrustedRoot::fromSigstorePublicGood(), $policy);
+        $verifier = new AttestationVerifier(GithubAttestations::fetcher($downloader), TrustedRoot::fromSigstorePublicGood(), $policy);
 
         $packages = $composer->getRepositoryManager()->getLocalRepository()->getCanonicalPackages();
         $verified = 0;
@@ -128,17 +128,5 @@ final class AttestCommand extends BaseCommand
         } finally {
             @unlink($tmp);
         }
-    }
-
-    /** @return Closure(string): ?string */
-    private function fetcher(HttpDownloader $downloader): Closure
-    {
-        return static function (string $url) use ($downloader): ?string {
-            try {
-                return $downloader->get($url, ['http' => ['header' => ['Accept: application/vnd.github+json']]])->getBody();
-            } catch (Throwable) {
-                return null; // 404 (no attestation) or a transport error — treated as "absent"
-            }
-        };
     }
 }

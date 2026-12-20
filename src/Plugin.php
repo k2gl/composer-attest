@@ -16,6 +16,7 @@ use Composer\Plugin\PluginInterface;
 use Composer\Plugin\PostFileDownloadEvent;
 use Composer\Util\HttpDownloader;
 use K2gl\ComposerAttest\Exception\AttestationException;
+use K2gl\ComposerAttest\Internal\GithubAttestations;
 use K2gl\ComposerAttest\Internal\GithubRepo;
 use K2gl\Sigstore\TrustedRoot;
 use Closure;
@@ -151,13 +152,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface, Capable
         // Waiting on the package downloader here can dispatch another POST_FILE_DOWNLOAD.
         $downloader = $this->attestationDownloader ??= Factory::createHttpDownloader($this->io, $this->composer->getConfig());
 
-        return static function (string $url) use ($downloader): ?string {
-            try {
-                return $downloader->get($url, ['http' => ['header' => ['Accept: application/vnd.github+json']]])->getBody();
-            } catch (Throwable) {
-                return null; // 404 (no attestation) or a transport error — treated as "absent"
-            }
-        };
+        return GithubAttestations::fetcher($downloader);
     }
 
     private function trustedRoot(): TrustedRoot
