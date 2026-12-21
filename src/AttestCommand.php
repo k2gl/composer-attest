@@ -45,7 +45,7 @@ final class AttestCommand extends BaseCommand
             return 0;
         }
         $downloader = $composer->getLoop()->getHttpDownloader();
-        $verifier = new AttestationVerifier(GithubAttestations::fetcher($downloader), TrustedRoot::fromSigstorePublicGood(), $policy);
+        $verifier = null;
 
         $packages = $composer->getRepositoryManager()->getLocalRepository()->getCanonicalPackages();
         $verified = 0;
@@ -53,20 +53,37 @@ final class AttestCommand extends BaseCommand
         $failed = 0;
 
         foreach ($packages as $package) {
-            $repo = GithubRepo::fromPackage($package->getDistUrl(), $package->getSourceUrl());
+            $repo = GithubRepo::fromDist($package);
             $dist = $package->getDistUrl();
 
             if ($repo === null || ! is_string($dist)) {
-                continue; // not a GitHub-hosted dist; nothing to check against
+                if ($policy->isExplicitlyRequired($package->getName())) {
+                    $io->writeError(sprintf('  <error>✗</error> %s — verification could not run: no verifiable GitHub dist', $package->getName()));
+                    $failed++;
+                }
+
+                continue;
             }
-            $result = $this->check($downloader, $verifier, $repo, $dist);
+
+            if ($policy->isExplicitlyRequired($package->getName()) && $package->getInstallationSource() === 'source') {
+                $io->writeError(sprintf('  <error>✗</error> %s — verification could not run: installed from source', $package->getName()));
+                $failed++;
+
+                continue;
+            }
+            try {
+                $verifier ??= new AttestationVerifier(GithubAttestations::fetcher($downloader), TrustedRoot::fromSigstorePublicGood(), $policy);
+                $result = $this->check($downloader, $verifier, $repo, $dist);
+            } catch (Throwable $e) {
+                $result = VerificationResult::failed('verification could not run: ' . $e->getMessage());
+            }
 
             if ($result->isVerified()) {
                 $io->write(sprintf('  <info>✓</info> %s <comment>(%s)</comment>', $package->getName(), $result->message));
                 $verified++;
                 $this->emitVsa($policy, $package, $result);
             } elseif (! $result->hasAttestation()) {
-                if ($policy->requireAttestation) {
+                if ($policy->requiresAttestation($package->getName())) {
                     $io->writeError(sprintf('  <error>✗</error> %s — no build-provenance attestation', $package->getName()));
                     $failed++;
                 } else {
