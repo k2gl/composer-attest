@@ -29,6 +29,7 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
     "k2gl-attest": {
       "mode": "warn",
       "require-attestation": false,
+      "require-attestation-for": ["k2gl/dsse"],
       "issuer": "https://token.actions.githubusercontent.com"
     }
   }
@@ -39,11 +40,16 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
   - `warn` (default) — verify and print the result; a bad attestation is a
     warning, not a stop.
   - `enforce` — fail the install if an attestation is present but does not verify
-    (and, with `require-attestation`, if one is missing).
+    (or if a required attestation is missing).
   - `off` — do nothing.
 - **`require-attestation`** — treat a package that publishes *no* attestation as a
-  failure (respecting `mode`). Off by default, since most packages don't publish
-  one yet.
+  failure for every verifiable GitHub dist (respecting `mode`). Off by default.
+- **`require-attestation-for`** — require attestations for a list of exact,
+  lowercase Composer package names. Defaults to `[]`. Other packages can have
+  no attestation, but an invalid attestation still fails verification. Global
+  `require-attestation: true` also requires attestations for all verifiable
+  packages. A named dependency without a verifiable GitHub dist fails even
+  when the global option is false. Invalid lists are configuration errors.
 - **`issuer`** — the OIDC issuer the signing certificate must carry. Defaults to
   GitHub Actions.
 - **`emit-vsa`** — after a package verifies, write a SLSA Verification Summary
@@ -70,8 +76,14 @@ which supplies the trusted root loader.
 
 ## Verify on demand
 
-The plugin only sees packages Composer downloads during a given install. To audit
-everything already in `vendor/` at once, run:
+The plugin verifies dist archives during download, including archives loaded
+from Composer's cache, while the plugin is active. A new installation of the
+plugin may miss downloads before activation. Explicitly named dependencies
+need a verifiable dist; normal install/update operations also reject source
+checkouts in enforce mode. Composer's `--no-scripts` disables the package-event
+check for source installs, and `--no-plugins` disables the plugin entirely.
+Use `--prefer-dist` and run the following command after installation, including
+when the dependencies were already installed:
 
 ```bash
 composer attest
@@ -79,7 +91,10 @@ composer attest
 
 It re-fetches each installed GitHub-hosted package's dist, verifies its
 attestation, and prints a summary — honouring the same `extra.k2gl-attest` policy,
-and exiting non-zero on a failure under `enforce`.
+and exiting non-zero on a failure under `enforce`. It reports explicitly named
+packages installed from source or without a verifiable dist as failures. The
+command checks the published archives; it cannot detect modifications to the
+extracted files in `vendor/`.
 
 ## Emit a Verification Summary (VSA)
 

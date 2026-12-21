@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace K2gl\ComposerAttest\Tests;
 
+use InvalidArgumentException;
 use K2gl\ComposerAttest\Policy;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function K2gl\PHPUnitFluentAssertions\fact;
@@ -19,6 +21,8 @@ final class PolicyTest extends TestCase
 
         fact($policy->mode)->is(Policy::MODE_WARN);
         fact($policy->requireAttestation)->false();
+        fact($policy->requireAttestationFor)->is([]);
+        fact($policy->requiresAttestation('k2gl/dsse'))->false();
         fact($policy->isOff())->false();
         fact($policy->isEnforcing())->false();
         fact($policy->issuer)->is('https://token.actions.githubusercontent.com');
@@ -44,6 +48,50 @@ final class PolicyTest extends TestCase
         fact($policy->emitVsa)->true();
         fact($policy->vsaDir)->is('build/vsa');
         fact($policy->vsaSignKey)->is('/keys/vsa.pem');
+    }
+
+    public function testRequiresOnlyNamedPackages(): void
+    {
+        $policy = Policy::fromExtra(['k2gl-attest' => [
+            'mode' => 'enforce',
+            'require-attestation-for' => ['k2gl/dsse', 'k2gl/signed-note'],
+        ]]);
+
+        fact($policy->requireAttestationFor)->is(['k2gl/dsse', 'k2gl/signed-note']);
+        fact($policy->requiresAttestation('k2gl/dsse'))->true();
+        fact($policy->requiresAttestation('k2gl/signed-note'))->true();
+        fact($policy->requiresAttestation('k2gl/dsse-extra'))->false();
+        fact($policy->requiresAttestation('psr/log'))->false();
+    }
+
+    public function testGlobalRequirementTakesPrecedence(): void
+    {
+        $policy = new Policy(requireAttestation: true, requireAttestationFor: ['k2gl/dsse']);
+
+        fact($policy->requiresAttestation('k2gl/dsse'))->true();
+        fact($policy->requiresAttestation('psr/log'))->true();
+        fact($policy->isExplicitlyRequired('psr/log'))->false();
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function invalidPackageLists(): iterable
+    {
+        yield 'string' => ['k2gl/dsse'];
+        yield 'null' => [null];
+        yield 'map' => [['package' => 'k2gl/dsse']];
+        yield 'non-string' => [[true]];
+        yield 'wildcard' => [['k2gl/*']];
+        yield 'exclusion' => [['!k2gl/dsse']];
+        yield 'uppercase' => [['K2gl/dsse']];
+        yield 'empty' => [['']];
+        yield 'without vendor' => [['dsse']];
+    }
+
+    #[DataProvider('invalidPackageLists')]
+    public function testRejectsInvalidPackageLists(mixed $packages): void
+    {
+        fact(static fn () => Policy::fromExtra(['k2gl-attest' => ['require-attestation-for' => $packages]]))
+            ->throws(InvalidArgumentException::class);
     }
 
     public function testOffMode(): void

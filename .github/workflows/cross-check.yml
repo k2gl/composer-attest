@@ -7,10 +7,18 @@ on:
   schedule:
     - cron: '0 5 * * 1' # Mondays 05:00 UTC
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - '.github/workflows/cross-check.yml'
   push:
     paths:
       - 'src/AttestationVerifier.php'
       - 'src/Plugin.php'
+      - 'src/Policy.php'
+      - 'src/AttestCommand.php'
+      - 'src/Internal/GithubRepo.php'
       - 'scripts/**'
       - '.github/workflows/cross-check.yml'
 
@@ -43,6 +51,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
+
+      - name: Check selective attestation policy
+        run: bash scripts/check-selective-policy.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Verify an attestation during a parallel Composer install
         run: bash scripts/check-parallel-install.sh

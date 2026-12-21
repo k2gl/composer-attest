@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace K2gl\ComposerAttest\Internal;
 
+use Composer\Package\PackageInterface;
+
 /**
  * Pulls the owner/repo out of a package's dist or source URL, for GitHub-hosted
  * packages. Handles the API dist form (api.github.com/repos/owner/repo/zipball/…)
@@ -33,6 +35,18 @@ final class GithubRepo
         }
 
         return null;
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    public static function fromDist(PackageInterface $package): ?array
+    {
+        $dist = $package->getDistUrl();
+
+        if ($dist === null || $package->getDistType() === 'path') {
+            return null;
+        }
+
+        return self::fromPackage($dist, $package->getSourceUrl());
     }
 
     private static function trimGit(string $repo): string

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace K2gl\ComposerAttest;
 
+use InvalidArgumentException;
+
 /**
  * How the plugin behaves, read from the root package's
  * `extra.k2gl-attest` block:
@@ -19,8 +21,9 @@ namespace K2gl\ComposerAttest;
  * ```
  *
  * - `mode` — `warn` (log and continue), `enforce` (fail the install on a bad or,
- *   with `require-attestation`, a missing attestation), or `off`.
- * - `require-attestation` — treat a package with no attestation as a failure.
+ *   where required, a missing attestation), or `off`.
+ * - `require-attestation` — require attestations for all checkable packages.
+ * - `require-attestation-for` — require attestations for these exact package names.
  * - `issuer` — the OIDC issuer the signing certificate must carry.
  * - `emit-vsa` — after a package verifies, write a SLSA Verification Summary
  *   Attestation (VSA) recording the outcome.
@@ -38,7 +41,10 @@ final class Policy
 
     private const DEFAULT_VSA_DIR = '.attestations/vsa';
 
-    /** @param self::MODE_* $mode */
+    /**
+     * @param self::MODE_* $mode
+     * @param list<string> $requireAttestationFor
+     */
     public function __construct(
         public readonly string $mode = self::MODE_WARN,
         public readonly bool $requireAttestation = false,
@@ -46,7 +52,10 @@ final class Policy
         public readonly bool $emitVsa = false,
         public readonly string $vsaDir = self::DEFAULT_VSA_DIR,
         public readonly ?string $vsaSignKey = null,
-    ) {}
+        public readonly array $requireAttestationFor = [],
+    ) {
+        self::validateRequiredPackages($requireAttestationFor);
+    }
 
     /** @param array<string, mixed> $extra the root package's `extra` array */
     public static function fromExtra(array $extra): self
@@ -65,7 +74,34 @@ final class Policy
             emitVsa: (bool) ($config['emit-vsa'] ?? false),
             vsaDir: is_string($config['vsa-dir'] ?? null) && $config['vsa-dir'] !== '' ? $config['vsa-dir'] : self::DEFAULT_VSA_DIR,
             vsaSignKey: is_string($config['vsa-sign-key'] ?? null) && $config['vsa-sign-key'] !== '' ? $config['vsa-sign-key'] : null,
+            requireAttestationFor: self::validateRequiredPackages(array_key_exists('require-attestation-for', $config) ? $config['require-attestation-for'] : []),
         );
+    }
+
+    public function requiresAttestation(string $package): bool
+    {
+        return $this->requireAttestation || $this->isExplicitlyRequired($package);
+    }
+
+    public function isExplicitlyRequired(string $package): bool
+    {
+        return in_array($package, $this->requireAttestationFor, true);
+    }
+
+    /** @return list<string> */
+    private static function validateRequiredPackages(mixed $packages): array
+    {
+        if (! is_array($packages) || ! array_is_list($packages)) {
+            throw new InvalidArgumentException('require-attestation-for must be a list of exact Composer package names');
+        }
+
+        foreach ($packages as $package) {
+            if (! is_string($package) || preg_match('#^[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$#D', $package) !== 1) {
+                throw new InvalidArgumentException('require-attestation-for must contain only exact Composer package names');
+            }
+        }
+
+        return $packages;
     }
 
     public function isOff(): bool
