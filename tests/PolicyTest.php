@@ -64,6 +64,41 @@ final class PolicyTest extends TestCase
         fact($policy->requiresAttestation('psr/log'))->false();
     }
 
+    public function testReleaseWorkflowAlsoRequiresAttestation(): void
+    {
+        // arrange
+        $workflows = ['k2gl/dsse' => 'k2gl/dsse/.github/workflows/attest.yml'];
+
+        // act
+        $policy = Policy::fromExtra(['k2gl-attest' => ['require-release-provenance-for' => $workflows]]);
+
+        // assert
+        fact($policy->requireReleaseProvenanceFor)->is($workflows);
+        fact($policy->isExplicitlyRequired('k2gl/dsse'))->true();
+        fact($policy->requiresAttestation('k2gl/dsse'))->true();
+        fact($policy->requiresAttestation('psr/log'))->false();
+    }
+
+    #[DataProvider('invalidWorkflowMaps')]
+    public function testRejectsInvalidReleaseWorkflowMap(mixed $workflows): void
+    {
+        // act + assert
+        fact(static fn () => Policy::fromExtra(['k2gl-attest' => ['require-release-provenance-for' => $workflows]]))
+            ->throws(InvalidArgumentException::class);
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function invalidWorkflowMaps(): iterable
+    {
+        yield 'null' => [null];
+        yield 'list' => [['k2gl/dsse']];
+        yield 'wildcard package' => [['k2gl/*' => 'k2gl/dsse/.github/workflows/attest.yml']];
+        yield 'workflow basename' => [['k2gl/dsse' => 'attest.yml']];
+        yield 'workflow wildcard' => [['k2gl/dsse' => 'k2gl/dsse/.github/workflows/*.yml']];
+        yield 'workflow with ref' => [['k2gl/dsse' => 'k2gl/dsse/.github/workflows/attest.yml@refs/heads/main']];
+        yield 'non-string' => [['k2gl/dsse' => true]];
+    }
+
     public function testGlobalRequirementTakesPrecedence(): void
     {
         $policy = new Policy(requireAttestation: true, requireAttestationFor: ['k2gl/dsse']);
