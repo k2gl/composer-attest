@@ -19,7 +19,7 @@ composer config allow-plugins.k2gl/composer-attest true
 composer config extra.k2gl-attest.mode off
 composer require --dev 'k2gl/composer-attest:*@dev' --no-interaction --no-progress --prefer-dist
 composer config extra.k2gl-attest.mode enforce
-composer config --json extra.k2gl-attest.require-attestation-for '["k2gl/enum"]'
+composer config --json extra.k2gl-attest.require-release-provenance-for '{"k2gl/enum":"k2gl/enum/.github/workflows/attest.yml"}'
 
 # One attested fixture and an ordinary dependency without an attestation.
 composer require --dev 'k2gl/enum:2.4.1' 'psr/log:3.0.2' --no-interaction --no-progress --prefer-dist --no-ansi -v \
@@ -41,6 +41,12 @@ expect_failure() {
         return 1
     fi
 }
+
+# A valid signature from the wrong configured workflow must fail both entry points.
+composer config --json extra.k2gl-attest.require-release-provenance-for '{"k2gl/enum":"k2gl/enum/.github/workflows/unknown.yml"}'
+expect_failure 'Certificate identity does not match the expected SAN pattern' composer attest --no-ansi
+expect_failure 'attestation for k2gl/enum did not verify: Certificate identity' composer reinstall k2gl/enum --prefer-dist --no-interaction --no-progress --no-ansi
+composer config --unset extra.k2gl-attest.require-release-provenance-for
 
 # The same missing archive attestation is a failure when named, even from cache.
 composer config --json extra.k2gl-attest.require-attestation-for '["psr/log"]'

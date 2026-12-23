@@ -6,12 +6,16 @@ namespace K2gl\ComposerAttest;
 
 use Closure;
 use JsonException;
-use K2gl\Dsse\Envelope;
+use K2gl\InToto\Exception\InTotoException;
+use K2gl\InToto\Statement;
 use K2gl\Sigstore\Bundle;
 use K2gl\Sigstore\Exception\SigstoreException;
 use K2gl\Sigstore\IdentityPolicy;
 use K2gl\Sigstore\SigstoreVerifier;
+use K2gl\Sigstore\SubjectPolicy;
 use K2gl\Sigstore\TrustedRoot;
+use K2gl\Slsa\Provenance;
+use K2gl\Slsa\V02\Provenance as ProvenanceV02;
 use stdClass;
 use Throwable;
 
@@ -34,15 +38,49 @@ final class AttestationVerifier
         private readonly Policy $policy,
     ) {}
 
-    public function verify(string $owner, string $repo, string $artifactPath): VerificationResult
-    {
+    public function verify(
+        string $owner,
+        string $repo,
+        string $artifactPath,
+        ?string $packageName = null,
+        ?string $sourceReference = null,
+    ): VerificationResult {
+        if ($packageName === null && $this->policy->requireReleaseProvenanceFor !== []) {
+            return VerificationResult::failed('package name is required for release provenance policy');
+        }
+
+        $repository = $owner . '/' . $repo;
+        $workflow = $packageName === null ? null : ($this->policy->requireReleaseProvenanceFor[$packageName] ?? null);
+        $identityPolicy = IdentityPolicy::sanRegex(
+            sprintf('#^https://github\.com/%s/#', preg_quote($repository, '#')),
+            $this->policy->issuer,
+        );
+
+        if ($workflow !== null) {
+            if (! str_starts_with($workflow, $repository . '/.github/workflows/')) {
+                return VerificationResult::failed('package repository does not match the trusted release workflow');
+            }
+
+            if ($sourceReference === null || preg_match('/^[0-9a-f]{40}$/iD', $sourceReference) !== 1) {
+                return VerificationResult::failed('release provenance requires a full, consistent Composer source reference');
+            }
+
+            $identityPolicy = IdentityPolicy::sanRegex(
+                '#^https://github\.com/' . preg_quote($workflow, '#') . '@.+$#D',
+                $this->policy->issuer,
+            )->withSource(
+                repository: 'https://github.com/' . $repository,
+                digest: strtolower($sourceReference),
+            );
+        }
+
         $digest = @hash_file('sha256', $artifactPath);
 
         if ($digest === false) {
             return VerificationResult::failed('could not read the downloaded artifact');
         }
         try {
-            $body = ($this->fetch)(sprintf('https://api.github.com/repos/%s/%s/attestations/sha256:%s', $owner, $repo, $digest));
+            $body = ($this->fetch)(sprintf('https://api.github.com/repos/%s/%s/attestations/sha256:%s?predicate_type=provenance', $owner, $repo, $digest));
         } catch (Throwable $e) {
             return VerificationResult::failed('could not fetch attestations: ' . $e->getMessage());
         }
@@ -70,10 +108,6 @@ final class AttestationVerifier
         if ($bundles === []) {
             return VerificationResult::failed('no parseable bundles in attestation response');
         }
-        $identityPolicy = IdentityPolicy::sanRegex(
-            sprintf('#^https://github\.com/%s/#', preg_quote($owner . '/' . $repo, '#')),
-            $this->policy->issuer,
-        );
         $verifier = new SigstoreVerifier;
         $lastError = 'attestation did not verify';
 
@@ -81,40 +115,34 @@ final class AttestationVerifier
         // the envelope, then confirm the artifact digest is one of its subjects.
         foreach ($bundles as $bundle) {
             try {
-                $envelope = $verifier->verify($bundle, $this->trustedRoot, $identityPolicy);
+                if ($bundle->dsseEnvelope === null) {
+                    $lastError = 'attestation does not contain an in-toto statement';
 
-                if ($this->subjectMatches($envelope, $digest)) {
-                    return VerificationResult::verified($owner . '/' . $repo, $digest);
+                    continue;
                 }
-                $lastError = 'verified attestation does not cover this artifact';
-            } catch (SigstoreException $e) {
+
+                $statement = Statement::fromEnvelope($bundle->dsseEnvelope);
+
+                if (! in_array($statement->predicateType, [Provenance::PREDICATE_TYPE, ProvenanceV02::PREDICATE_TYPE], true)) {
+                    $lastError = 'attestation is not SLSA build provenance';
+
+                    continue;
+                }
+
+                $verifier->verify(
+                    bundle: $bundle,
+                    trustedRoot: $this->trustedRoot,
+                    identityPolicy: $identityPolicy,
+                );
+                (new SubjectPolicy('sha256', $digest))->verify($statement);
+
+                return VerificationResult::verified($repository, $digest);
+            } catch (SigstoreException|InTotoException $e) {
                 $lastError = $e->getMessage();
             }
         }
 
         return VerificationResult::failed($lastError);
-    }
-
-    /** True if the in-toto statement lists the artifact's sha256 among its subjects. */
-    private function subjectMatches(Envelope $envelope, string $digest): bool
-    {
-        $statement = json_decode($envelope->payload, true);
-        $subjects = is_array($statement) ? ($statement['subject'] ?? null) : null;
-
-        if (! is_array($subjects)) {
-            return false;
-        }
-
-        foreach ($subjects as $subject) {
-            $digests = is_array($subject) ? ($subject['digest'] ?? null) : null;
-            $recorded = is_array($digests) ? ($digests['sha256'] ?? null) : null;
-
-            if (is_string($recorded) && hash_equals($digest, strtolower($recorded))) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

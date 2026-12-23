@@ -30,6 +30,9 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
       "mode": "warn",
       "require-attestation": false,
       "require-attestation-for": ["k2gl/dsse"],
+      "require-release-provenance-for": {
+        "k2gl/enum": "k2gl/enum/.github/workflows/attest.yml"
+      },
       "issuer": "https://token.actions.githubusercontent.com"
     }
   }
@@ -50,6 +53,15 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
   `require-attestation: true` also requires attestations for all verifiable
   packages. A named dependency without a verifiable GitHub dist fails even
   when the global option is false. Invalid lists are configuration errors.
+- **`require-release-provenance-for`** — map exact Composer package names to
+  trusted GitHub workflow paths, including the repository (for example,
+  `k2gl/enum/.github/workflows/attest.yml`). Each named package must have a
+  build-provenance attestation from that workflow, with a Fulcio source
+  repository and commit digest matching the trusted repository and Composer
+  reference. Source and dist references must agree when both are present,
+  and the expected revision must be a full Git commit SHA. The configured
+  workflow must belong to the package's GitHub repository. This also implies
+  `require-attestation-for` for that package. Defaults to an empty map.
 - **`issuer`** — the OIDC issuer the signing certificate must carry. Defaults to
   GitHub Actions.
 - **`emit-vsa`** — after a package verifies, write a SLSA Verification Summary
@@ -63,6 +75,10 @@ All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
   ✓ attestation verified for k2gl/sigstore-verify (k2gl/sigstore-verify)
   · no attestation for some/other-package
 ```
+
+The lookup requests build-provenance attestations, and verification checks the
+authenticated in-toto predicate type (SLSA provenance v1 or v0.2) and the artifact
+digest. Other attestation types do not satisfy a build-provenance requirement.
 
 Under `enforce`, a package whose attestation fails verification aborts the install
 with a non-zero exit code.

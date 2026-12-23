@@ -44,4 +44,17 @@ theirs_t=$(verdict_gh "$work/tampered.zip")
 echo "tampered: ours=$ours_t  gh=$theirs_t"
 [ "$ours_t" != VERIFIED ] && [ "$theirs_t" != VERIFIED ] || { echo "✗ tamper not rejected by both"; exit 1; }
 
+# Bind the real release to its source revision and signing workflow.
+workflow=${WORKFLOW:-"$OWNER/$REPO/.github/workflows/attest.yml"}
+ours_source=$(php scripts/verify-one.php "$OWNER" "$REPO" "$work/pkg.zip" "$workflow" "$ref" || true)
+theirs_source=$(gh attestation verify "$work/pkg.zip" --repo "$OWNER/$REPO" --signer-workflow "$workflow" --source-digest "$ref" >/dev/null 2>&1 && echo VERIFIED || echo REJECTED)
+echo "source:   ours=$ours_source  gh=$theirs_source"
+[ "$ours_source" = VERIFIED ] && [ "$theirs_source" = VERIFIED ] || { echo "✗ mismatch on source identity"; exit 1; }
+
+wrong_ref=$(printf '%040d' 0)
+ours_wrong=$(php scripts/verify-one.php "$OWNER" "$REPO" "$work/pkg.zip" "$workflow" "$wrong_ref" || true)
+theirs_wrong=$(gh attestation verify "$work/pkg.zip" --repo "$OWNER/$REPO" --signer-workflow "$workflow" --source-digest "$wrong_ref" >/dev/null 2>&1 && echo VERIFIED || echo REJECTED)
+echo "wrong source: ours=$ours_wrong  gh=$theirs_wrong"
+[ "$ours_wrong" != VERIFIED ] && [ "$theirs_wrong" != VERIFIED ] || { echo "✗ wrong source not rejected by both"; exit 1; }
+
 echo "✓ cross-check passed — our verifier and gh attestation verify agree"

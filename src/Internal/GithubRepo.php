@@ -49,6 +49,24 @@ final class GithubRepo
         return self::fromPackage($dist, $package->getSourceUrl());
     }
 
+    /** A full immutable GitHub revision, with consistent Composer dist and source references. */
+    public static function sourceReference(PackageInterface $package): ?string
+    {
+        $source = $package->getSourceReference();
+        $dist = $package->getDistReference();
+        $reference = $source ?? $dist;
+
+        if ($reference === null || preg_match('/^[0-9a-f]{40}$/iD', $reference) !== 1) {
+            return null;
+        }
+
+        if ($source !== null && $dist !== null && strcasecmp($source, $dist) !== 0) {
+            return null;
+        }
+
+        return strtolower($reference);
+    }
+
     private static function trimGit(string $repo): string
     {
         return preg_replace('/\.git$/', '', $repo) ?? $repo;

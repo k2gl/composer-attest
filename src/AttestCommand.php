@@ -73,7 +73,13 @@ final class AttestCommand extends BaseCommand
             }
             try {
                 $verifier ??= new AttestationVerifier(GithubAttestations::fetcher($downloader), TrustedRoot::fromSigstorePublicGood(), $policy);
-                $result = $this->check($downloader, $verifier, $repo, $dist);
+                $result = $this->check(
+                    downloader: $downloader,
+                    verifier: $verifier,
+                    repo: $repo,
+                    dist: $dist,
+                    package: $package,
+                );
             } catch (Throwable $e) {
                 $result = VerificationResult::failed('verification could not run: ' . $e->getMessage());
             }
@@ -128,8 +134,13 @@ final class AttestCommand extends BaseCommand
     /**
      * @param array{0: string, 1: string} $repo
      */
-    private function check(HttpDownloader $downloader, AttestationVerifier $verifier, array $repo, string $dist): VerificationResult
-    {
+    private function check(
+        HttpDownloader $downloader,
+        AttestationVerifier $verifier,
+        array $repo,
+        string $dist,
+        PackageInterface $package,
+    ): VerificationResult {
         $tmp = tempnam(sys_get_temp_dir(), 'k2gl-attest');
 
         if ($tmp === false) {
@@ -139,7 +150,13 @@ final class AttestCommand extends BaseCommand
         try {
             $downloader->copy($dist, $tmp);
 
-            return $verifier->verify($repo[0], $repo[1], $tmp);
+            return $verifier->verify(
+                owner: $repo[0],
+                repo: $repo[1],
+                artifactPath: $tmp,
+                packageName: $package->getName(),
+                sourceReference: GithubRepo::sourceReference($package),
+            );
         } catch (Throwable $e) {
             return VerificationResult::failed($e->getMessage());
         } finally {
