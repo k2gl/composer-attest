@@ -45,7 +45,7 @@ expect_failure() {
 # A valid signature from the wrong configured workflow must fail both entry points.
 composer config --json extra.k2gl-attest.require-release-provenance-for '{"k2gl/enum":"k2gl/enum/.github/workflows/unknown.yml"}'
 expect_failure 'Certificate identity does not match the expected SAN pattern' composer attest --no-ansi
-expect_failure 'Certificate identity does not match the expected SAN pattern' composer reinstall k2gl/enum --prefer-dist --no-interaction --no-progress --no-ansi
+expect_failure 'attestation for k2gl/enum did not verify: Certificate identity' composer reinstall k2gl/enum --prefer-dist --no-interaction --no-progress --no-ansi
 composer config --unset extra.k2gl-attest.require-release-provenance-for
 
 # The same missing archive attestation is a failure when named, even from cache.
