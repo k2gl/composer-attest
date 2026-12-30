@@ -19,6 +19,21 @@ composer require k2gl/composer-attest
 
 Composer will ask to trust the plugin the first time (it runs during install).
 
+### Updating an existing installation
+
+Version 1.5.1 requires [Sigstore Verify 1.7.1](https://github.com/k2gl/sigstore-verify/releases/tag/1.7.1)
+or later. To refresh an existing lock file, run:
+
+```bash
+composer update k2gl/composer-attest k2gl/sigstore-verify k2gl/tuf --with-dependencies
+composer show k2gl/tuf
+```
+
+Check for [TUF 1.3.0](https://github.com/k2gl/tuf/releases/tag/1.3.0) or later.
+The client now checks the expiry of each targets role and keeps version history
+across refreshes on a single updater. Each Composer process starts with a fresh
+updater. These checks apply when resolving Sigstore's trusted root online.
+
 ## Configure
 
 All configuration lives under `extra.k2gl-attest` in your root `composer.json`:
